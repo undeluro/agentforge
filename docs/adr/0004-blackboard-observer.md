@@ -1,0 +1,31 @@
+# ADR-0004: Blackboard for shared state, Observer for change propagation
+
+**Status:** Proposed · **Date:** 2026-11-26 · **Patterns:** Blackboard, Observer · **Related:** [Class diagram 2.1](../class_diagrams/ClassDiagram_CoreState.png)
+
+## Context / Problem
+
+Several parties need the same run state: the scheduler needs subtask states and dependencies, reviewers need artifacts, the TUI must show a live task board, the transcript must record every change and the budget guard must count usage. If each component keeps its own copy or polls others, state diverges and coupling grows.
+
+## Decision
+
+- **Blackboard:** one `Blackboard` owned by the core holds subtasks, their states and artifacts. Agents never write to it directly; the core posts their results.
+- **Observer:** every blackboard change is published as an `Event` on the `EventBus`. `TuiView`, `TranscriptRecorder` and `BudgetGuard` implement `Observer` and react; nobody polls.
+
+## Rejected alternatives
+
+| Alternative | Why rejected |
+|---|---|
+| Each agent keeps its own state, results passed along | No single source of truth for the board and the transcript |
+| Polling the board from the UI and guards | Wasted work, missed intermediate transitions, harder to test |
+| External message broker | Overkill for one process |
+
+## Trade-offs
+
+- ✅ New consumers (e.g. a metrics view, a web dashboard) subscribe without touching producers.
+- ✅ Transcript and budget see every change in the same order.
+- ❌ Observer order and exceptions in observers must be defined (a failing observer must not break the run).
+- ❌ The blackboard can grow into a "global variable"; access stays through methods, not raw fields.
+
+## Verification
+
+Scenario 1: the board shows each subtask's history `PENDING → IN_PROGRESS → IN_REVIEW → DONE`; the TUI view received every transition.
