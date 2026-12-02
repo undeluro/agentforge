@@ -1,6 +1,6 @@
 # ADR-0007: Template Method for the agent lifecycle
 
-**Status:** Proposed · **Date:** 2026-11-26 · **Pattern:** Template Method · **Related:** [Class diagram 2.2](../class_diagrams/ClassDiagram_AgentsProviders.png)
+**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-02 · **Pattern:** Template Method · **Related:** [Class diagram 2.2](../class_diagrams/ClassDiagram_AgentsProviders.png)
 
 ## Context / Problem
 
@@ -8,7 +8,8 @@ All roles do the same steps: prepare scoped context, build a prompt, call the mo
 
 ## Decision
 
-- `BaseAgent.run()` is the fixed template (not overridden): `prepare_context → build_prompt → call_model → handle_tool_calls → parse_result → on_finish`, with budget and logging hooks built in.
+- `BaseAgent.run()` is the fixed template (not overridden) and runs inside the agent process: `prepare_context → build_prompt → call_model → handle_tool_calls → parse_result → on_finish`.
+- The fixed steps talk to the core through the `AgentChannel`: `call_model` first sends `call_request` and waits for `call_granted`; `handle_tool_calls` forwards each call as `tool_call` and waits for `tool_result`; `on_finish` sends `result`. A role cannot skip these steps.
 - Roles override only `build_prompt()` and `parse_result()` (and optionally `prepare_context`).
 
 ## Rejected alternatives
@@ -25,4 +26,4 @@ All roles do the same steps: prepare scoped context, build a prompt, call the mo
 
 ## Verification
 
-Unit test: hooks are called in order; a role cannot call the model without passing the budget check. Scenario 6: `SecurityReviewerAgent` overrides only two methods.
+Unit test: hooks are called in order; a role cannot call the model without passing the budget check. Scenario 7: `SecurityReviewerAgent` overrides only two methods.

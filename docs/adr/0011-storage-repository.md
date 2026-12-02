@@ -26,4 +26,4 @@ Transcript entries and board snapshots must be persisted. The first design let `
 
 ## Verification
 
-The same transcript tests run against both implementations; scenario 5 edits the SQLite file directly.
+The same transcript tests run against both implementations; scenario 6 edits the SQLite file directly.
