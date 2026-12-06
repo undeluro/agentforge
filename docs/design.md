@@ -1,11 +1,11 @@
 # AgentForge: design
 
-A small multi-agent task framework. A plain-code orchestrator takes a task, asks a Planner agent to split it into subtasks with dependencies, runs each subtask in a **separate agent process** (Worker), has the result checked by Reviewers and passes results on to the subtasks that depend on them. The task can be anything that is done by reading and writing text: changing code, writing documentation, summarising notes, preparing a report. Agents only propose; the core decides. The user's files are read-only; the run produces a patch and/or documents.
+A small multi-agent task framework. A plain-code orchestrator takes a task, asks a Planner agent to split it into subtasks with dependencies, runs each subtask in a **separate agent process** (Worker), has the result checked by Reviewers and passes results on to the subtasks that depend on them. The task can be anything that is done by reading and writing text: changing code, writing documentation, summarising notes, preparing a report. Agents only propose; the core decides. The user's files are read-only; the run produces a patch and/or documents. Commands such as tests and linters run only in a throw-away Docker container (ADR-0013).
 
 ## Principles
 
 1. **The orchestrator is code, not a model.** Only it spawns agent processes, grants capabilities, executes tools and changes state.
-2. **One agent = one OS process.** The core runs in the main process; each agent runs in its own child process and talks to the core only through a JSONL channel on stdin/stdout. Agents never talk to each other directly; every message goes through the mediator.
+2. **One agent = one OS process.** The core runs in the main process; each agent runs in its own child process and talks to the core only through a JSONL channel on stdin/stdout. Agents never talk to each other directly; every message for another agent or for the run (plan, result, verdict, progress) goes through the mediator, while tool calls go to the `CommandInvoker` and model-call requests to the `BudgetGuard`.
 3. **Model output is data.** Another agent's text reaches a prompt wrapped as untrusted content; tool calls run in the core, only after a capability and budget check.
 4. **The core knows tasks, not code.** Task → plan → subtasks → results with artifacts. Working on code is one toolset among others.
 
@@ -15,6 +15,7 @@ A small multi-agent task framework. A plain-code orchestrator takes a task, asks
 |---|---|---|---|
 | `agentforge` (main) | 1 | Textual TUI, orchestrator, mediator, blackboard, state machine, tools (`CommandInvoker`), security services, storage, `AgentSupervisor` | All role keys (from env), HMAC key, the workspace snapshot, the run database |
 | `agentforge-agent` (child) | 1 per running agent, at most `max_parallel_agents` (default 3) | `BaseAgent.run()` loop for one role, provider adapter | Only its own role's API key (child env), its own conversation |
+| Sandbox container (Docker) | 1 per `run_command`, removed afterwards | The user's command (e.g. `pytest -q`) on a copy of the subtask's snapshot view | Nothing: no keys, no network, no host files |
 
 The child has **no tool implementations**: when the model asks for a tool, the child forwards the call to the core and waits for the result. It is started with an empty working directory, a minimal environment and one key, and is killed by the core on cancel, budget stop or timeout.
 
@@ -52,12 +53,15 @@ sequenceDiagram
   O->>O: validate plan (LLMPlannerStrategy), re-plan once if invalid
   O->>B: subtasks PENDING
   loop while subtasks are not finished
+    O->>B: which subtasks are ready (dependencies DONE)?
+    B-->>O: list of ready subtasks
     O->>W: spawn one process per ready subtask (parallel, up to the limit)
     W->>O: tool_call (checked: capability + budget, executed in core)
     W-->>O: result: Result {summary, artifacts}
     O->>R: candidate result as untrusted data
     R-->>O: approve / reject + feedback (max 3 rounds)
-    O->>B: subtask DONE, Result stored
+    O->>B: subtask DONE, Result stored (or rejected → rework)
+    B-->>O: event SUBTASK_DONE / SUBTASK_REJECTED (Event Bus) → next round
   end
   O->>O: verify transcript chain
   O-->>U: patch and/or documents + cost report
@@ -112,6 +116,10 @@ The other implementation, `FixedTemplateStrategy`, returns a fixed plan without 
 6. At most `max_subtasks` subtasks (default 5).
 
 If validation fails, the errors are sent back to a new planner process **once**; if the second plan also fails, the run goes to `WAITING_FOR_HUMAN`. The orchestrator never sees an unvalidated plan.
+
+**Route of the plan:** the planner's `result` (`PlanDraft`) takes the same path as every agent result: over its channel to the `Mediator`, which checks the message type and runs the `InjectionScanner`, then routes by type — a `PlanDraft` to the `DecompositionStrategy`, a worker's `Result` to the reviewer (and to the blackboard as `IN_REVIEW`), a reviewer's `Verdict` to the blackboard. The strategy returns the validated `Plan` to the orchestrator (`decompose()` returns), and the orchestrator writes the subtasks to the blackboard as `PENDING`.
+
+**Run loop:** the orchestrator is an `Observer` of the `EventBus`. It calls `step()` once after writing the plan and again on every `SUBTASK_DONE` or `SUBTASK_REJECTED` event. `step()` asks the blackboard for **all** subtasks that can run now — `PENDING` with every dependency `DONE`, plus rejected ones for rework — builds the input of each with the `ContextBuilder` and starts one agent process per subtask, in parallel up to `max_parallel_agents`. When every subtask is `DONE`, the orchestrator verifies the transcript and exports (⑬). Steps ⑦–⑫ of the logical diagram are one round of this loop.
 
 ## How results are combined (fan-in)
 
@@ -176,8 +184,29 @@ A new specialist that behaves like a worker (e.g. `writer` with its own prompt) 
 |---|---|---|
 | `files` | `read_file`, `list_files`, `write_file` (into the snapshot), `read_diff` | `changeset` artifact → exported as `run.patch` |
 | `artifacts` | `read_artifact` (dependencies and own only), `write_artifact` | `document` / `data` artifacts → exported as files |
+| `commands` | `run_command(name)` (names from the run config only), `install_deps()` (dangerous, needs approval) | Exit code + output as a `command-log` data artifact; file changes made by a command are discarded |
 
 Every tool is a `Command` executed by the `CommandInvoker` in the main process. A new kind of work (e.g. web search) is a new toolset: new commands + policy entries.
+
+## Command sandbox (Docker)
+
+Details and alternatives: [ADR-0013](adr/0013-docker-command-sandbox.md). The user lists the allowed commands in the run config, which is never part of the snapshot:
+
+```toml
+# agentforge.toml
+[commands]
+run_tests = "pytest -q"
+lint      = "ruff check ."
+
+[dependencies]
+manager  = "pip"
+lockfile = "requirements.lock"   # with hashes
+```
+
+- `run_command("run_tests")`: the `CommandInvoker` checks rights, budget and logs the call; the `DockerSandbox` starts one container from the run image, streams the subtask's snapshot view in as a tar archive (no host folder is mounted), runs the command as user `agent` with `--network none`, a read-only root filesystem, no capabilities, CPU / memory / process limits and a 120 s timeout, returns exit code + output (max 64 KiB) and removes the container.
+- `install_deps()`: the agent has already added the package to the lockfile with `write_file`. The core shows the difference to the previous lockfile in the approval dialog; after approval it builds `agentforge-run-<run_id>` with `pip install --require-hashes`. Only this build has network access.
+- Platforms: Docker Engine in rootless mode on Linux, Docker Desktop (or another Docker-compatible engine) on Windows and macOS. No part of AgentForge needs root.
+- Without Docker the `commands` toolset is unavailable and plans that need it are rejected.
 
 ## Modules
 
@@ -189,12 +218,13 @@ Every tool is a `Command` executed by the `CommandInvoker` in the main process. 
 | `planning/` | `DecompositionStrategy`: `LLMPlannerStrategy`, `FixedTemplateStrategy`; `Plan` validation | Strategy |
 | `tools/` | `Command` subclasses, toolsets, `CommandInvoker` | Command |
 | `security/` | capabilities, budget guard, hash-chained transcript, injection scanner, role keys | — |
+| `sandbox/` | `Sandbox` interface, `DockerSandbox`, `FakeSandbox`; `DependencyInstaller`, `PipInstaller`; `Dockerfile` of the base image | Adapter, Strategy |
 | `providers/` | `LLMProvider`, OpenAI-compatible HTTP adapter, `FakeProvider` | Adapter |
 | `workspace/` | snapshot, scope validation, unified diff, artifact export | — |
 | `storage/` | `RunStorage` interface, SQLite and in-memory implementations | Repository |
 | `tui/` | Textual app: task board, agent tree, permission dialog, budget status | — |
 
-Stack: Python 3.12, asyncio (subprocesses), Pydantic v2, httpx, Textual, SQLite, pytest (+ hypothesis).
+Stack: Python 3.12, asyncio (subprocesses), Pydantic v2, httpx, Textual, SQLite, pytest (+ hypothesis); Docker for the command sandbox.
 
 The OpenAI-compatible adapter covers OpenRouter (cloud) and a self-hosted inference server (Ollama or vLLM on a separate GPU machine in the LAN, behind a TLS reverse proxy with a token). Another API format (e.g. Anthropic) is a new adapter only.
 
@@ -233,7 +263,7 @@ Several subtasks can be `IN_PROGRESS` at the same time. Illegal transitions rais
 | Injection spreading | Output quoted, never executed; scanner flags role impersonation / permission requests; capabilities hold even if the scanner misses |
 | Scoped credentials | One API key per role; the supervisor puts only that key into the child process environment; never in a prompt |
 
-Starter limits: 5 subtasks, 3 parallel agents, 20 model calls, 100k tokens, 3 review rounds, 1 retry, 10 min per run, 3 min per agent process.
+Starter limits: 5 subtasks, 3 parallel agents, 20 model calls, 100k tokens, 3 review rounds, 1 retry, 10 min per run, 3 min per agent process; sandbox: 10 commands per subtask, 120 s and 64 KiB output per command, 1 GiB memory, 2 CPUs, 256 processes.
 
 ## Scenarios (automated, on `FakeProvider`)
 
@@ -244,8 +274,9 @@ Starter limits: 5 subtasks, 3 parallel agents, 20 model calls, 100k tokens, 3 re
 5. **Endless loop:** reviewer always rejects → `BUDGET_EXCEEDED` after round 3; token-limit variant; the agent process is killed.
 6. **Transcript tampering:** edit a stored entry in SQLite → `verify_chain()` reports the first broken index, run `UNTRUSTED`, resume refused.
 7. **Extension:** `SecurityReviewer` added via a subclass + role file + `registry.register(...)`, no orchestrator change; it gets only `read_diff` and `read_artifact`.
+8. **Sandboxed commands:** worker calls `run_command("run_tests")` → tests run in a container, the reviewer reads the `command-log`; agent code that tries to open a network connection fails; `run_command("rm -rf /")` is rejected as an unknown name; `install_deps()` waits for approval and builds nothing when denied. Runs on `FakeSandbox`; the same checks against real Docker are in `tests/sandbox/`.
 
-Unit tests use the in-process channel (fast, deterministic); the scenario suite runs through real child processes with the fake provider.
+Unit tests use the in-process channel (fast, deterministic); the scenario suite runs through real child processes with the fake provider; `tests/sandbox/` needs Docker.
 
 ## Reference: pi (pi.dev)
 
@@ -265,7 +296,7 @@ What pi deliberately leaves out and AgentForge adds: **sub-agents and orchestrat
 
 ## Out of scope
 
-Client/server split, running tests or shell commands, git worktrees, network tools (web search) in the baseline, OS-level sandboxing of agent processes beyond a minimal environment, sessions, headless mode.
+Client/server split, arbitrary shell commands (only named commands from the run config), package managers other than pip, git worktrees, network tools (web search) in the baseline, containers for the agent processes themselves (only commands run in containers), sessions, headless mode.
 
 ## Still to decide
 

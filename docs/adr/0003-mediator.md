@@ -1,6 +1,6 @@
 # ADR-0003: Mediator for all agent communication
 
-**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-02 · **Pattern:** Mediator · **Related:** [Class diagram 2.3](../class_diagrams/ClassDiagram_OrchestrationCommands.png), threat T-S1, T-E2
+**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-06 · **Pattern:** Mediator · **Related:** [Class diagram 2.3](../class_diagrams/ClassDiagram_OrchestrationCommands.png), threat T-S1, T-E2
 
 ## Context / Problem
 
@@ -8,8 +8,9 @@ Planner, workers and reviewers must exchange information: the plan goes to worke
 
 ## Decision
 
-- Agents know only the `Mediator`. An agent process cannot address another process: everything it sends over its `AgentChannel` arrives at the mediator, which knows the sender from the channel, not from the message.
-- The mediator validates the message type, runs the `InjectionScanner`, records the message in the transcript and posts artifacts to the blackboard.
+- Agents know only the `Mediator`. An agent process cannot address another process: every message meant for another agent or for the run — `result` (a `PlanDraft`, a worker's `Result` or a reviewer's `Verdict`), `progress` and typed requests — arrives at the mediator, which knows the sender from the channel, not from the message.
+- Not every channel message is agent communication: a `tool_call` goes from the channel to the `CommandInvoker` (ADR-0005) and a `call_request` / `usage` to the `BudgetGuard`. Neither carries text to another agent, so neither passes the mediator.
+- The mediator validates the message type, runs the `InjectionScanner`, records the message in the transcript (with any scanner flags) and routes it by type: a `PlanDraft` to the `DecompositionStrategy`, a `Result` to the reviewer and to the blackboard (`IN_REVIEW`), a `Verdict` to the blackboard (`DONE` or rework), `progress` to the event bus.
 - Content from another agent is delivered **only as `UntrustedContent`** (source agent, subtask, hash, text), which the prompt builder renders inside delimiters marked as data.
 - Agents cannot address the orchestrator with commands; requests are typed (e.g. "need clarification") and the orchestrator decides.
 
