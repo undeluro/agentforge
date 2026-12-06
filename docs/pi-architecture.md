@@ -244,10 +244,9 @@ These are proposals. None of them is decided yet.
 | 4 | **Return tool errors to the model** instead of failing the subtask at once | `BaseAgent.handle_tool_calls` | Small |
 | 5 | **Limit the size of tool output.** Pi uses 2000 lines or 50 KB | `CommandInvoker` | Small |
 | 6 | **Separate two kinds of retry:** a temporary network error, and a worker that did bad work. Pi retries temporary model errors up to 3 times by default | Provider adapter; our `RETRY` state stays for workers | Small |
-| 7 | **Pass one cancel signal everywhere:** model, tools, interface | `asyncio` task cancellation | Medium |
+| 7 | **Pass one cancel signal everywhere:** model, tools, interface | `cancel` message to the agent process (killed after 2 s); the core also drops its pending tool calls | Medium |
 | 8 | **Finish with a special tool** (`submit_plan`, `submit_verdict`) whose arguments are the JSON answer. Pi's example also ends the run at that call | Planner and reviewers | Medium |
 | 9 | **Let the fake model react to the request,** not only replay a fixed list | `FakeProvider` | Small |
-| 10 | **Queue writes to the same file** | Only if workers become parallel | Medium |
 
 Start with 1–5: they are small and make the agent safer or more stable.
 
@@ -260,9 +259,10 @@ Retries from idea 6 must also count towards `BudgetGuard`.
 | The model decides the order of work | Our plan is checked and run by code |
 | Files are changed directly | We need review before any change reaches the project |
 | Permissions only through extensions | Security is a course requirement and belongs in the core |
-| A process per subagent | It isolates context but shares files and user rights; a new message list is enough for us |
+| A subagent process has the same rights and keys as the parent | We also run each agent in its own process, but the child gets only its role's key and has no tools of its own: every file access goes through the core's checks |
+| A queue for writes to the same file | Parallel subtasks never write the same file: the plan check forbids overlapping `scope.write` (validation rule 5) |
 | Extensions with full access | A plugin could bypass every check |
-| History without protection | Scenario 5 requires detecting edits |
+| History without protection | Scenario 6 requires detecting edits |
 
 ## For the defense
 
