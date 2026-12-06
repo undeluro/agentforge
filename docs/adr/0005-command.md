@@ -1,34 +1,38 @@
-# ADR-0005: Command objects for every tool call
+# ADR-0005: Command objects for every action that crosses into the core
 
-**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-06 · **Pattern:** Command · **Related:** [Class diagram 2.3](../class_diagrams/ClassDiagram_OrchestrationCommands.png), ADR-0013, threats T-E1, T-T2, T-T8
+**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-06 (agents run in containers: model requests become commands, file tools run in the container) · **Pattern:** Command · **Related:** [Class diagram 2.3](../class_diagrams/ClassDiagram_OrchestrationCommands.png), ADR-0001, ADR-0013, threats T-E1, T-D2, T-I1
 
 ## Context / Problem
 
-Agents act on the world only through tools, grouped into toolsets: `files` (`read_file`, `list_files`, `write_file`, `read_diff`), `artifacts` (`read_artifact`, `write_artifact`) and `commands` (`run_command`, `install_deps`; ADR-0013); `deploy` exists only as a dangerous example. Each call must be checked against the agent's capabilities, counted by the budget, logged, sometimes queued for human approval, and possibly undone. If tools are plain functions the model can call, these checks are easy to forget in one place.
+An agent in its container works freely on its copy of the files (ADR-0013), but some actions can only be done by the core: calling a model (the key and the route are in the core), reading another subtask's artifact, storing a document, and dangerous actions such as a deploy. Each of these must be checked against the agent's capabilities, counted by the budget, logged, sometimes queued for human approval, and possibly undone. If they are plain functions, these checks are easy to forget in one place.
 
 ## Decision
 
-- Every tool call is a `Command` object with `required_action()`, `target()`, `execute(workspace)` and `undo(workspace)`.
-- Agent processes contain no tool code. A model's tool call arrives over the agent's channel as `tool_call`; the core turns it into a `Command` and hands it to the `CommandInvoker`, which always runs: **capability check → budget reserve → transcript log → (approval queue if dangerous) → execute**, and returns `tool_result`.
-- A `Toolset` is a named group of command classes; role files and plan subtasks name toolsets, the `PolicyTable` decides which actions a role may have.
+- Every action that crosses into the core is a `Command` object with `required_action()`, `target()`, `execute(ctx)` and `undo(ctx)`:
+  - `CallModel` — one `model_request`: runs the role's provider with the role's model and key (ADR-0009);
+  - `ReadArtifact`, `WriteArtifact` — toolset `artifacts`;
+  - `RunCheck` — toolset `checks`: runs a command for a reviewer in a separate check container (ADR-0013);
+  - `Deploy` — the dangerous example.
+- The `CommandInvoker` always runs: **capability check → budget reserve → transcript log → (approval queue if dangerous) → execute**, and returns `model_response` or `tool_result`.
+- A `Toolset` is a named group of tools; role files and plan subtasks name toolsets, the `PolicyTable` decides which actions a role may have. The toolset `workspace` (files, shell) runs inside the container and is not a core command; its effect is checked at submit (ADR-0002).
 - Dangerous commands are never auto-approved.
-- Commands of the toolset `commands` never run anything on the host: `RunCommand.execute` passes the subtask's snapshot view and a command **name** from the run config to the `Sandbox` (ADR-0013); `InstallDeps` is dangerous and always waits in the approval queue.
 
 ## Rejected alternatives
 
 | Alternative | Why rejected |
 |---|---|
-| Plain tool functions with a decorator for checks | Checks can be skipped by calling the function directly; no object to queue or undo |
+| Plain functions with a decorator for checks | Checks can be skipped by calling the function directly; no object to queue or undo |
 | Checks inside each tool | Duplicated logic, easy to miss in a new tool |
-| Let the model call tools directly through the provider's tool API | Execution would bypass the core |
-| Tools implemented inside the agent process, checked there | The check would run in the process that holds untrusted model output |
+| Every file operation as a core command (previous version) | The agent cannot run tests or its toolchain; the boundary is already the container, so file operations are checked at submit instead |
+| Model calls made by the agent itself, only "granted" by the core | The key and a route to the model would be inside the container |
 
 ## Trade-offs
 
-- ✅ One choke point for authorization, budget and audit; a new tool is one new class, a new kind of work is a new toolset.
-- ✅ Commands can be queued, replayed in tests and undone in the snapshot.
+- ✅ One choke point for authorization, budget and audit of everything that leaves a container; a new core tool is one new class.
+- ✅ Model calls are commands too, so budget and transcript cannot be bypassed.
 - ❌ More classes than plain functions.
+- ❌ File operations inside the container are not checked one by one; only their final diff is.
 
 ## Verification
 
-Integration test: any command without a valid token raises `CapabilityDenied`. Scenario 4: a later `Deploy` from the worker is rejected. Scenario 8: `run_command` with a name that is not in the run config is rejected; `install_deps` waits for approval.
+Integration test: any command without a valid token raises `CapabilityDenied`; a `CallModel` over budget returns `model_denied`. Scenario 4: a later `Deploy` from the worker is rejected. Scenario 5: no model call after `BUDGET_EXCEEDED`.

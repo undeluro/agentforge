@@ -1,6 +1,6 @@
 # ADR-0009: Adapter for model providers, OpenAI-compatible HTTP first
 
-**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-02 · **Pattern:** Adapter · **Related:** [Class diagram 2.2](../class_diagrams/ClassDiagram_AgentsProviders.png), threat T-I1
+**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-06 (providers are called only by the core) · **Pattern:** Adapter · **Related:** [Class diagram 2.2](../class_diagrams/ClassDiagram_AgentsProviders.png), threat T-I1
 
 ## Context / Problem
 
@@ -10,7 +10,8 @@ Models are reached over HTTP APIs that differ in format (OpenAI-compatible chat 
 
 - The core depends only on `LLMProvider.chat(ChatRequest) -> ChatResponse`.
 - Baseline adapters: `OpenAICompatibleProvider` (httpx; covers OpenRouter in the cloud and a self-hosted inference server — Ollama or vLLM on a separate GPU machine in the LAN behind a TLS reverse proxy) and `FakeProvider` (scripted replies, records every request for assertions).
-- The adapter runs **inside the agent process** and reads the key from that process's environment, which contains only the role's own key (ADR-0001); keys never enter a prompt or a channel message.
+- The adapters run **only in the core** (model gateway). An agent sends `model_request`; the `CallModel` command (ADR-0005) picks the provider and model from the role file, takes that role's key from `RoleKeys`, checks the budget, calls the adapter and logs request and response. Agent containers hold no key and cannot reach a provider (ADR-0001, ADR-0013); keys never enter a prompt or a channel message.
+- Each role file chooses its provider: e.g. a cloud model on OpenRouter for the planner and a local model on the inference server for workers.
 - A new API format (e.g. Anthropic) is a new adapter class only.
 
 ## Rejected alternatives

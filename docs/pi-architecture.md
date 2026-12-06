@@ -42,8 +42,9 @@ The core is small on purpose. Subagents and plan mode are left out; users add th
 |---|---|---|
 | Who decides the next step | The model | Our orchestrator code |
 | Agents | One; more through extensions | Planner, workers, reviewers |
-| File changes | Written to disk at once | Kept in a snapshot, exported as a patch |
-| Permissions | None built in | Checked on every tool call |
+| Where agents work | On the user's real files, with the user's rights | Each agent in its own Docker container, on a copy of its part of the project folder |
+| File changes | Written to disk at once | Leave the container only at submit, after a scope check and review; exported as a patch |
+| Permissions | None built in | The core is the only way out of a container: every model call and core tool is checked |
 | History | JSONL file, a tree of entries | SQLite, entries protected by a hash chain |
 
 ---
@@ -200,16 +201,16 @@ Pi separates **who serves the model** (**Provider**) from **how to talk to it** 
 
 # 6. Security
 
-**Pi has no built-in permission system.** It runs with the rights of the user who started it, and its documentation recommends a container or a virtual machine for protection.
+**Pi has no built-in permission system.** It runs with the rights of the user who started it, and its documentation recommends a container or a virtual machine for protection. AgentForge builds this in: every agent runs in its own container, and only the core holds keys and calls models ([ADR-0013](adr/0013-agent-containers.md)).
 
 | Property we must have | In Pi | In AgentForge |
 |---|---|---|
-| Trust boundaries between agents | Separate context only; text is passed on as it is | `UntrustedContent` through the mediator |
-| Limited rights per agent | List of allowed tools | Capabilities limited to specific files |
+| Trust boundaries between agents | Separate context only; text is passed on as it is | Own container per agent; `UntrustedContent` through the mediator |
+| Limited rights per agent | List of allowed tools | Capabilities: which files are copied in, which changes are accepted, which core tools are allowed |
 | Loop and cost protection | Cost is shown; we found no overall limit like `BudgetGuard` | `BudgetGuard` |
 | History protected from edits | No hash chain found | SHA-256 chain + HMAC |
 | Protection from injection | Left to isolation from outside | Scanner + capability check |
-| Separate keys per agent | Subagents inherit the parent's environment | One key per role |
+| Separate keys per agent | Subagents inherit the parent's environment | One key per role, held by the core; no key in any container |
 
 Useful detail: if a hook that checks a tool call **fails with an error, the call is blocked**. When in doubt, Pi refuses.
 
@@ -242,9 +243,9 @@ These are proposals. None of them is decided yet.
 | 2 | **Failed check = blocked call.** An error in the check must never let the call through | `CommandInvoker` | Small |
 | 3 | **Validate arguments before checking rights** | `CommandInvoker` | Small |
 | 4 | **Return tool errors to the model** instead of failing the subtask at once | `BaseAgent.handle_tool_calls` | Small |
-| 5 | **Limit the size of tool output.** Pi uses 2000 lines or 50 KB | `CommandInvoker` | Small |
+| 5 | **Limit the size of tool output.** Pi uses 2000 lines or 50 KB | `shell` in the agent runtime (64 KiB), `CommandInvoker` | Small |
 | 6 | **Separate two kinds of retry:** a temporary network error, and a worker that did bad work. Pi retries temporary model errors up to 3 times by default | Provider adapter; our `RETRY` state stays for workers | Small |
-| 7 | **Pass one cancel signal everywhere:** model, tools, interface | `cancel` message to the agent process (killed after 2 s); the core also drops its pending tool calls | Medium |
+| 7 | **Pass one cancel signal everywhere:** model, tools, interface | `cancel` message to the agent container (killed after 2 s); the core also drops its pending tool calls | Medium |
 | 8 | **Finish with a special tool** (`submit_plan`, `submit_verdict`) whose arguments are the JSON answer. Pi's example also ends the run at that call | Planner and reviewers | Medium |
 | 9 | **Let the fake model react to the request,** not only replay a fixed list | `FakeProvider` | Small |
 
@@ -259,7 +260,7 @@ Retries from idea 6 must also count towards `BudgetGuard`.
 | The model decides the order of work | Our plan is checked and run by code |
 | Files are changed directly | We need review before any change reaches the project |
 | Permissions only through extensions | Security is a course requirement and belongs in the core |
-| A subagent process has the same rights and keys as the parent | We also run each agent in its own process, but the child gets only its role's key and has no tools of its own: every file access goes through the core's checks |
+| A subagent process has the same rights and keys as the parent | We run each agent in its own Docker container: no keys (the core calls the model with the role's key), no host files, network only through the package proxy; its file changes reach the project only after a scope check and review |
 | A queue for writes to the same file | Parallel subtasks never write the same file: the plan check forbids overlapping `scope.write` (validation rule 5) |
 | Extensions with full access | A plugin could bypass every check |
 | History without protection | Scenario 6 requires detecting edits |
