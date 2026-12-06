@@ -29,4 +29,4 @@ Models are reached over HTTP APIs that differ in format (OpenAI-compatible chat 
 
 ## Verification
 
-Adapter tests against recorded responses; an integration test scans every request the fake provider received and asserts no API key appears in it.
+Adapter tests against recorded responses; an integration test scans every request the fake provider received and asserts no API key appears in it. Live tests (`tests/live/`, run by a developer with their own key, never in CI) call OpenRouter and the LAN inference server and check that tool calls, usage and errors map to `ChatResponse` the same way.

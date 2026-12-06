@@ -313,6 +313,10 @@ Starter limits: 5 subtasks (+1 amendment), 3 parallel agents, 30 model calls, 15
 
 Unit tests use the in-process channel and `FakeSandbox` (fast, deterministic, no Docker); `tests/sandbox/` checks the same container rules against real Docker.
 
+`FakeProvider` and `FakeSandbox` exist only in tests; a real run always uses `DockerSandbox` and a real model. They test **our code** (orchestrator, scope check, budget, review, amendment) against replies chosen by the test, including rare ones a real model will not give on demand (`blocked` twice, an injected instruction, a reply over budget).
+
+**Live tests** (`tests/live/`, pytest marker `live`, skipped when no key is set) check the real providers: scenarios 1 and 9 and an adapter contract test (tool calls, usage, reply that does not match the schema, timeout) against a cheap OpenRouter model and against the Ollama / vLLM server in the LAN. A developer runs them with their own key before a release and after changing a provider, model or role prompt, with the starter limits above per scenario and a hard cap of USD 0.50 per session. They check properties, not exact text: the plan passes validation, the tests in the project pass, the transcript chain verifies. They never run in CI, which holds no API keys.
+
 ## Reference: pi (pi.dev)
 
 [pi](https://pi.dev) (github.com/earendil-works/pi, TypeScript) is a minimal single-agent terminal coding agent. We studied its architecture as a **reference only**: no pi code, prompts, protocol definitions or packages are used or copied, and AgentForge is written from scratch in Python.

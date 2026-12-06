@@ -159,7 +159,7 @@ The full STRIDE analysis — assets, trust boundaries, threats with mitigations 
 | Per-agent scoped credentials | One key per role, held by the core and used only for that role's model calls; no key in any container | No-key-in-prompt test, container-env test |
 | Isolated agent execution | One Docker container per agent attempt: no host files, no keys, non-root, limits, network only through the package proxy; changes leave only at submit after a scope check and review | Scenario 8, `tests/sandbox/` |
 
-**Automated security tests:** negative and abuse cases in `tests/security/`, channel and supervisor tests in `tests/process/`, scenarios 2, 4–6, 8 and 9 in `tests/scenarios/`, all offline on `FakeProvider` and `FakeSandbox`; sandbox tests against real Docker in `tests/sandbox/`.
+**Automated security tests:** negative and abuse cases in `tests/security/`, channel and supervisor tests in `tests/process/`, scenarios 2, 4–6, 8 and 9 in `tests/scenarios/`, all offline on `FakeProvider` and `FakeSandbox` (test doubles, never used in a real run); sandbox tests against real Docker in `tests/sandbox/`; live tests against real models in `tests/live/`, run by a developer with their own key, never in CI.
 **CI:** SAST (bandit), dependency scanning (pip-audit), secret scanning (gitleaks), tests — every push, without API keys.
 **No secrets in the repository:** keys only from environment variables; `.env` is ignored, `.env.example` is committed.
 

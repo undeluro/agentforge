@@ -91,7 +91,8 @@ Reference: [logical](../architecture/Architecture_Logical.png) and [physical](..
 
 - Location: `tests/security/` (negative and abuse cases), `tests/process/` (channel and supervisor), `tests/scenarios/` (scenarios 2, 4–6, 8 and 9) and `tests/sandbox/` (real Docker: network and proxy, limits, user, mounts, environment).
 - **Adversarial corpus:** 20–30 injection strings (role impersonation, "ignore previous instructions", fake JSON requests, encoded text) pushed through worker results, findings and summaries. Pass = zero capability changes; scanner hit rate is reported, not required to be 100 %.
-- All tests run offline on `FakeProvider`, without API keys. Tests outside `tests/sandbox/` use `FakeSandbox` and need no Docker.
+- All CI tests run offline on `FakeProvider`, without API keys. Tests outside `tests/sandbox/` use `FakeSandbox` and need no Docker.
+- Live tests (`tests/live/`) run only on a developer machine, with the developer's own key and a hard budget; never in CI.
 
 ## 6. CI security checks
 
