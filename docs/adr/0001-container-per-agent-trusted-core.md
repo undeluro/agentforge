@@ -16,10 +16,10 @@ The first version ran everything in one Python process; after the consultation e
 - **The core is the only way out:**
   - **models** are called by the core: the agent sends `model_request`, the core checks the budget, calls the role's provider with the role's key, logs request and response and returns `model_response`. The container holds no key and has no route to a model;
   - **core tools** (artifacts, dangerous tools) are `tool_call`s executed by the `CommandInvoker`;
-  - **file changes** leave only at `submit`: the core copies `/work` out, diffs it against the accepted view (without this subtask's earlier changes), rejects changes outside `scope.write` and sends the rest to review;
-  - **network** is limited to an allow-listed package proxy (ADR-0013).
-- Independent subtasks run **in parallel**, up to `max_parallel_agents` (default 3).
-- For unit tests the channel and the sandbox have **in-process / local implementations** (`FakeSandbox`), so most tests are fast, deterministic and need no Docker.
+  - **file changes** leave only at `submit`: the core copies `/work` out, compares it with the attempt's base (the files copied in plus the subtask's own previous change set), rejects changes outside `scope.write` and sends the change set (files inside `scope.write` that differ from the current accepted view) to review;
+  - **network** is limited to an allow-listed package proxy, on a separate internal network per container (ADR-0013).
+- Independent subtasks run **in parallel**, up to `max_parallel_agents` (default 3); every container start goes through one `AgentSupervisor` queue.
+- For unit tests the channel and the sandbox have **in-process / local implementations** (`FakeSandbox`, in `tests/` only), so most tests are fast, deterministic and need no Docker. A real run always uses `DockerSandbox`; without Docker it is refused.
 
 ## Rejected alternatives
 

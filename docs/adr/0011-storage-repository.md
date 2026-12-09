@@ -9,7 +9,7 @@ Transcript entries and board snapshots must be persisted. The first design let `
 ## Decision
 
 - `RunStorage` interface: `append_entry`, `load_entries`, `save_board`, `load_board`.
-- Implementations: `SqliteRunStorage` (one file per run) and `InMemoryRunStorage` (tests).
+- Implementations: `SqliteRunStorage` (one file per run, in `runs/<id>/` of the user data directory, outside the project folder) and `InMemoryRunStorage` (tests).
 - Hashing and HMAC stay in `TranscriptStore` / `HashChain`, so integrity does not depend on the backend.
 
 ## Rejected alternatives

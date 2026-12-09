@@ -8,11 +8,13 @@ A subtask moves through `PENDING, IN_PROGRESS, IN_REVIEW, BLOCKED, RETRY, ESCALA
 
 ## Decision
 
-- `SubtaskState` is an abstract class whose transition methods (`start`, `submit`, `block`, `amend`, `escalate`, `approve`, `reject`, `fail`, `exceed`, `cancel`) **raise `IllegalTransition` by default**.
+- `SubtaskState` is an abstract class whose transition methods (`start`, `submit`, `block`, `amend`, `escalate`, `approve`, `reject`, `fail`, `exceed`, `cancel`, `decide`) **raise `IllegalTransition` by default**.
 - Each concrete state overrides only its legal moves and sets the next state on the `SubtaskEntry`.
-- Counters (`review_rounds`, `retries`) live on the entry; the retry limit is checked by the state (`InProgress.fail` goes to `RETRY` once, then to `ESCALATED`), the review-round limit by the budget guard.
-- An agent container that crashes, times out or sends an invalid message counts as a worker failure (`fail`). A reviewer container that fails is started again once; a second failure escalates the subtask (`InReview.fail`).
-- `BLOCKED` is entered when a worker reports a defect in an accepted dependency; `amend` moves it back to `PENDING` with the fix subtask as a new dependency, or to `ESCALATED` when no amendment is possible (ADR-0012).
+- Counters (`review_rounds`, `retries`) live on the entry and are checked by the states: `InProgress.fail` goes to `RETRY` once, then to `ESCALATED` (`worker_failed`); `InReview.reject` in round `max_review_rounds` (3) goes to `ESCALATED` (`review_limit`), not to `BUDGET_EXCEEDED`. A human `RETRY` resets `retries`; `review_rounds` never resets, "one more round" grants +1; a block resets nothing.
+- An agent container that crashes, times out or sends an invalid message counts as a worker failure (`fail`). A reviewer container that fails is started again once; a second failure escalates the subtask (`InReview.fail`, `review_failed`).
+- `BLOCKED` is entered when a worker reports a defect in an accepted dependency; `amend` moves it back to `PENDING` with the fix subtask as a new dependency, or to `ESCALATED` (`blocked`) when no amendment is possible (ADR-0012).
+- `ESCALATED` stores its reason; `Escalated.decide` accepts only the decisions allowed for it: `worker_failed` → `RETRY` (`IN_PROGRESS`); `blocked` → `AMEND` (`BLOCKED`); `review_failed` → `RETRY` (`IN_REVIEW`, same candidate, every role of the round); `review_limit` → one more round (`IN_PROGRESS`); every reason → `ABORT` (`CANCELLED`).
+- A run stop (`RUN_STOP`) moves every non-terminal subtask, in any state, to `CANCELLED` (user) or `BUDGET_EXCEEDED` (budget).
 
 ## Rejected alternatives
 
@@ -29,4 +31,4 @@ A subtask moves through `PENDING, IN_PROGRESS, IN_REVIEW, BLOCKED, RETRY, ESCALA
 
 ## Verification
 
-Unit tests for every legal and illegal transition; a Hypothesis state-machine test checks that no path reaches `DONE` without `IN_REVIEW`. Scenario 3: `IN_PROGRESS → RETRY → IN_PROGRESS → ESCALATED` (the second failure escalates directly). Scenario 9: `IN_PROGRESS → BLOCKED → PENDING → IN_PROGRESS → IN_REVIEW → DONE`.
+Unit tests for every legal and illegal transition; a Hypothesis state-machine test checks that no path reaches `DONE` without `IN_REVIEW`. Scenario 3: `IN_PROGRESS → RETRY → IN_PROGRESS → ESCALATED` (the second failure escalates directly). Scenario 5: three rejects → `ESCALATED` (`review_limit`). Scenario 9: `IN_PROGRESS → BLOCKED → PENDING → IN_PROGRESS → IN_REVIEW → DONE`. Scenarios 11 and 13: each human decision only from its reason; a decision not allowed for the reason raises.

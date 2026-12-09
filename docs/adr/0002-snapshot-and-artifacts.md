@@ -8,13 +8,13 @@ Agents produce results: changed files (code or any text), new documents (reports
 
 ## Decision
 
-- **Input = a project folder.** At run start the core copies the folder into an in-memory `Workspace` snapshot, without the deny-list: `.git/`, `.env*`, keys and certificates, `.ssh/`, `agentforge.toml`, files matched by `.gitignore`, files over 10 MiB, plus `[snapshot] exclude` from the run config. The user's folder is never written.
+- **Input = a project folder.** At run start the core copies the folder into an in-memory `Workspace` snapshot, without the deny-list (the canonical list is in [design.md](../design.md#run-configuration); it is applied to the resolved target of every path). The user's folder is never written.
 - **Views.** Each agent container gets a view: the accepted version of the snapshot (only `scope.read` for workers, everything for the planner) plus, for a worker, its own earlier changes; a reviewer gets the candidate's changes on top.
 - **Artifacts** are the results, of three kinds:
-  - `changeset` — at submit the core copies the container's `/work` out, diffs it against the accepted view (so a rework's change set stays complete) and keeps only changes inside `scope.write` (outside → `submit_rejected`);
-  - `document` and `data` — stored with `write_artifact` (core tool).
-- **Accept.** When a subtask is `DONE`, `Workspace.accept(s)` freezes all its artifacts, makes them readable for dependents and part of the output; for a `changeset` it also applies the changes to the accepted view. The core does the same for every task; only the `changeset` kind touches the file view. Accepted artifacts are never changed; a fix is a new subtask (ADR-0012).
-- **Output**, only for a completed, trusted run: one **unified diff (`run.patch`)** from the original snapshot to the accepted view, the **documents of the sink subtasks** under `runs/<id>/out/`, and `report.json` (cost, review rounds, plan amendments, dependency-file changes).
+  - `changeset` — at submit the core copies the container's `/work` out and compares it with the attempt's base (files copied in + the subtask's own previous change set): a change outside `scope.write` → `submit_rejected`; the change set is every file inside `scope.write` that differs from the current accepted view (so a rework's change set stays complete; a path missing from `/work` counts as deleted only if it was in the base);
+  - `document` and `data` — stored with `write_artifact` (core tool, at most 512 KiB, `artifact_id` made by the core); a repeated title replaces the record until accept.
+- **Accept.** When a subtask is `DONE`, `Workspace.accept(s)` freezes all its artifacts and makes them readable for dependents; for a `changeset` it also applies the changes to the accepted view. The core does the same for every task; only the `changeset` kind touches the file view. Accepted artifacts are never changed; a fix is a new subtask (ADR-0012).
+- **Output**, only for a completed, trusted run: the document and data artifacts of the single **sink** subtask + one **unified diff (`run.patch`)** from all accepted change sets + `report.json` (cost, review rounds, plan amendments, changes to flagged paths), written to `runs/<id>/out/` in the user data directory (outside the project folder) under names made by the core (`<subtask_id>-<artifact_id>.<ext>`, `ext` from the title if it is `.md`, `.txt`, `.json` or `.csv`, else `.txt`; `O_EXCL`). A stopped run (cancel, budget, abort) exports nothing; its accepted work stays in the run database.
 
 ## Rejected alternatives
 
@@ -36,4 +36,4 @@ Agents produce results: changed files (code or any text), new documents (reports
 
 ## Verification
 
-Unit tests: deny-listed files never enter the snapshot; changes outside `scope.write` are refused at submit; `accept` applies a change set and freezes documents; `export()` is refused for an `UNTRUSTED` run; scenario 1 exports a patch, scenario 2 exports `summary.md`.
+Unit tests: deny-listed files never enter the snapshot; changes outside `scope.write` are refused at submit; `accept` applies a change set and freezes documents; `export()` is refused for an `UNTRUSTED` or stopped run; scenario 1 exports a patch, scenario 2 exports exactly one document artifact of the sink (title `summary.md`), as `s3-<artifact_id>.md`.

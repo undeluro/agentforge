@@ -13,10 +13,10 @@ Planner, workers and reviewers must exchange information: the plan goes to worke
 - The mediator validates the message type, runs the `InjectionScanner`, records the message in the transcript (with any scanner flags) and routes it by type:
   - a `PlanDraft` to the `DecompositionStrategy`;
   - a worker's `Result` with `outcome: done` first to the `Workspace`, which copies the container's changes out and checks them against `scope.write` (outside → `submit_rejected` to the agent), then to the blackboard (`IN_REVIEW`); the core fills its artifact list (ADR-0012);
-  - a `Result` with `outcome: blocked` to the blackboard (`BLOCKED`) after checking that `blocked_by` is an ancestor of the subtask; its `/work` is discarded, nothing is copied out;
-  - a `Verdict` to the blackboard (`DONE` or rework);
+  - a `Result` with `outcome: blocked` to the blackboard (`BLOCKED`) after checking that `blocked_by` is a direct dependency of the subtask (otherwise `submit_rejected`); its `/work` is discarded, nothing is copied out;
+  - a `Verdict` to the review round its channel is bound to (`subtask_id`, `review_round`, the candidate's sha256 over all its artifacts), which sets `DONE` when all reviewers approve or rework on the first reject (the other reviewers and their check containers are cancelled); a verdict for an older round or candidate is dropped and logged;
   - `progress` to the event bus.
-- The candidate reaches reviewers through the mediator: the reviewer's input carries the worker's summary as `UntrustedContent`, and its container gets the candidate's changes.
+- The review is started by the orchestrator, not by the mediator: on `SUBTASK_IN_REVIEW` it builds each reviewer's input with the `ContextBuilder` (the worker's summary as `UntrustedContent`) and queues the reviewer container at the `AgentSupervisor`, which copies in the candidate's changes. The mediator only receives the reviewer's `Verdict` and routes it to its review round.
 - Content from another agent is delivered **only as `UntrustedContent`** (source agent, subtask, hash, text), which the prompt builder renders inside delimiters marked as data.
 - Agents cannot address the orchestrator with commands; the only ways to ask for something are the typed messages of the protocol, and the orchestrator decides.
 
@@ -26,7 +26,7 @@ Planner, workers and reviewers must exchange information: the plan goes to worke
 |---|---|
 | Direct agent-to-agent calls | No central validation or logging; trust boundaries spread across every role |
 | Publish/subscribe topics between agents | Any subscriber sees everything; harder to enforce who may read what |
-| Pipes, sockets or a shared Docker network between agent containers | Bypasses the core; no place to validate, scan and log |
+| Pipes, sockets or a shared Docker network between agent containers | Bypasses the core; no place to validate, scan and log (each container has its own internal network, shared only with the package proxy) |
 | Orchestrator passes text itself | Mixes scheduling with message policy; the orchestrator grows into a god class |
 
 ## Trade-offs

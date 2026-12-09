@@ -9,14 +9,17 @@ Several parties need the same run state: the scheduler needs subtask states and 
 ## Decision
 
 - **Blackboard:** one `Blackboard` owned by the core (main process) holds subtasks, their states, their `Result`s and the artifact records (content is stored by the `Workspace`). Agent containers never see it; the core posts their results, and the `ContextBuilder` reads dependency results from it (ADR-0012).
-- **Observer:** every blackboard change is published as an `Event` on the `EventBus`. `Orchestrator`, `TuiView`, `TranscriptRecorder` and `BudgetGuard` implement `Observer` and react; nobody polls. The orchestrator reacts to subtask events:
-  - `SUBTASK_IN_REVIEW` → `run_reviews(s)` starts the reviewer containers;
-  - `SUBTASK_DONE` → `workspace.accept(s)`, then the next scheduling round `step()`, which starts every subtask that became ready, in parallel;
-  - `SUBTASK_REJECTED` → rework of `s` with the review feedback;
-  - `SUBTASK_BLOCKED` → plan amendment (ADR-0008, ADR-0012), then `step()`;
+- **Observer:** every blackboard change is published as an `Event` on the `EventBus`. `Orchestrator`, `TuiView`, `TranscriptRecorder` and `BudgetGuard` implement `Observer` and react; nobody polls. The orchestrator handles events strictly one at a time from one asyncio queue; long actions (reviews, amendments) run in the background and report back as new events; cancelling a subtask also cancels its background tasks and their containers, and an event for a terminal subtask or a stopped run is dropped and logged to the transcript. It reacts to:
+  - `SUBTASK_IN_REVIEW` → `run_reviews(s)` starts the reviewer containers of the round in the background (the first reject cancels the other reviewers and their check containers);
+  - `SUBTASK_DONE` → `workspace.accept(s)`;
+  - `SUBTASK_REJECTED` → rework of `s` with the review feedback, or `ESCALATED` (`review_limit`) after the last round;
+  - `SUBTASK_BLOCKED` → plan amendment in the background (ADR-0008, ADR-0012), reported as `AMENDMENT_READY` / `AMENDMENT_FAILED`;
   - `SUBTASK_FAILED` → retry in a new container, or escalation after the retry;
-  - a human decision on an escalation → retry, abort or one more amendment, then `step()`.
-- The run ends when no subtask is active or can become ready (all `DONE` → verify and export).
+  - `SUBTASK_ESCALATED`, `SUBTASK_CANCELLED`, `SUBTASK_BUDGET_EXCEEDED` → nothing more;
+  - `HUMAN_DECISION` → the decision allowed for the escalation reason (retry, abort, one more amendment or review round), or, for a run waiting after two invalid plans, a new planner attempt or abort;
+  - `RUN_STOP` (`user_cancel` | `budget`) → cancel the background tasks, `cancel` to every container, every non-terminal subtask `CANCELLED` or `BUDGET_EXCEEDED`.
+- After **every** event the orchestrator calls `step()`: 1) cancel the dependents of `CANCELLED` / `BUDGET_EXCEEDED` subtasks, 2) start every ready subtask into free slots, in parallel, 3) check the end of the run.
+- A subtask is **active** while `IN_PROGRESS`, `RETRY`, `IN_REVIEW`, or `BLOCKED` with an amendment running. The run is `RUNNING` while a subtask is active or can become ready; when none is: an open escalation or plan failure → `WAITING_FOR_HUMAN` (back to `RUNNING` after `RETRY`, `AMEND` or one more round); all `DONE` → verify and export, `DONE`; stopped by budget or ended by a `BUDGET_EXCEEDED` subtask → `BUDGET_EXCEEDED`; otherwise `CANCELLED`; the last two export nothing.
 
 ## Rejected alternatives
 
