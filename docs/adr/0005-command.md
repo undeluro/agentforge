@@ -9,12 +9,12 @@ An agent in its container works freely on its copy of the files (ADR-0013), but 
 ## Decision
 
 - Every action that crosses into the core is a `Command` object with `required_action()`, `target()`, `execute(ctx)` and `undo(ctx)`:
-  - `CallModel` — one `model_request`: runs the role's provider with the role's model and key (ADR-0009); it sets the role's system prompt itself and drops `system` messages from the request;
+  - `CallModel` — one `model_request`: runs the role's provider with the role's model and key (ADR-0009); it sets the role's system prompt itself and drops `system` messages from the request; a provider error (HTTP 429, 5xx, timeout) is retried twice with backoff, a failed call uses no budget (the reservation is released), and after the last failure the agent gets `model_denied` with the reason and the attempt fails;
   - `ReadArtifact`, `WriteArtifact` — toolset `artifacts`;
   - `RunCheck` — toolset `checks`: runs a command for a reviewer in a separate check container (ADR-0013); the exit code is set by the core, separately from the output text;
   - `Deploy` — the dangerous example.
 - The `CommandInvoker` always runs: **capability check → budget reserve (for `CallModel`: `max_tokens` reserved before the call) → transcript log → (approval queue if dangerous) → execute**, and returns `model_response` or `tool_result`.
-- A `Toolset` is a named group of tools; role files and plan subtasks name toolsets, the `PolicyTable` decides which actions a role may have. The toolset `workspace` (files, shell) runs inside the container and is not a core command; its effect is checked at submit (ADR-0002).
+- A `Toolset` is a named group of tools; role files and plan subtasks name toolsets, the `PolicyTable` decides which actions a role may have. The toolsets `files` (`read_file`, `list_files`, `write_file`) and `shell` run inside the container and are not core commands; their effect is checked at submit (ADR-0002). Only `shell` needs network: a container without it gets none (ADR-0013).
 - Dangerous commands are never auto-approved.
 
 ## Rejected alternatives
@@ -35,4 +35,4 @@ An agent in its container works freely on its copy of the files (ADR-0013), but 
 
 ## Verification
 
-Integration test: any command without a valid token raises `CapabilityDenied`; a `CallModel` over budget returns `model_denied`. Scenario 4: a later `Deploy` from the worker is rejected. Scenario 5: no model call for the subtask after `ESCALATED` (`review_limit`), none at all after `BUDGET_EXCEEDED`.
+Integration test: any command without a valid token raises `CapabilityDenied`; a `CallModel` over budget returns `model_denied`; a provider error is retried twice, uses no budget and then returns `model_denied`. Scenario 4: a later `Deploy` from the worker is rejected. Scenario 5: no model call for the subtask after `ESCALATED` (`review_limit`), none at all after `BUDGET_EXCEEDED`.

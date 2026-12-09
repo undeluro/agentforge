@@ -10,7 +10,7 @@ Models are reached over HTTP APIs that differ in format (OpenAI-compatible chat 
 
 - The core depends only on `LLMProvider.chat(ChatRequest) -> ChatResponse`.
 - Baseline adapters: `OpenAICompatibleProvider` (httpx; covers OpenRouter in the cloud and a self-hosted inference server — Ollama or vLLM on a separate GPU machine in the LAN behind a TLS reverse proxy) and `FakeProvider` (scripted replies, records every request for assertions; lives in `tests/`, never in the installed package).
-- The adapters run **only in the core** (model gateway). An agent sends `model_request`; the `CallModel` command (ADR-0005) picks the provider and model from the role file, takes that role's key from `RoleKeys`, checks the budget, calls the adapter and logs request and response. Agent containers hold no key and cannot reach a provider (ADR-0001, ADR-0013); keys never enter a prompt or a channel message.
+- The adapters run **only in the core** (model gateway). An agent sends `model_request`; the `CallModel` command (ADR-0005) picks the provider and model from the role file, takes that role's key from `RoleKeys`, checks the budget, calls the adapter (retrying HTTP 429, 5xx and timeouts twice with backoff; a failed call uses no budget, after the last failure the agent gets `model_denied`) and logs request and response. Agent containers hold no key and cannot reach a provider (ADR-0001, ADR-0013); keys never enter a prompt or a channel message.
 - Each role file chooses its provider: e.g. a cloud model on OpenRouter for the planner and a local model on the inference server for workers.
 - A new API format (e.g. Anthropic) is a new adapter class only.
 
@@ -29,4 +29,4 @@ Models are reached over HTTP APIs that differ in format (OpenAI-compatible chat 
 
 ## Verification
 
-Adapter tests against recorded responses; an integration test scans every request the fake provider received and asserts no API key appears in it. Live tests (`tests/live/`, run by a developer with their own key, never in CI) call OpenRouter and the LAN inference server and check that tool calls, usage and errors map to `ChatResponse` the same way.
+Adapter tests against recorded responses; an integration test scans every request the fake provider received and asserts no API key appears in it. Live tests (`tests/live/`, run by a developer with their own key, never in CI) call OpenRouter and the LAN inference server and check that tool calls, usage and errors map to `ChatResponse` the same way (adapter contract test, including the retry and `model_denied` after a provider error).

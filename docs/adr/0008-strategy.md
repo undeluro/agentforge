@@ -10,7 +10,7 @@ A task must be split into subtasks with dependencies, roles, toolsets, scopes, e
 
 - `DecompositionStrategy` with `decompose(task, workspace) -> Plan` and `amend(plan, blocked) -> Plan`, chosen per run.
 - Two things with different trust:
-  - `PlannerAgent` is an **agent role** (untrusted, own container with a copy of the whole snapshot whose changes are discarded). It reads the task, the available roles and the folder and returns a `PlanDraft` (JSON).
+  - `PlannerAgent` is an **agent role** (untrusted, own container with a copy of the whole snapshot whose changes are discarded; toolset `files` only, no network). It reads the task, the available roles and the folder and returns a `PlanDraft` (JSON).
   - `LLMPlannerStrategy` is **plain code** in the core. It starts the planner container, validates the draft and returns a `Plan`.
 - `FixedTemplateStrategy` returns a fixed plan (e.g. "endpoint = route + service + tests") without any model, for tests and demos.
 - Every plan is validated (`Plan.validate`, rules 1–8 in [design.md](../design.md#planner-and-llmplannerstrategy)) whatever strategy produced it: schema, unique ids matching `^[a-z0-9_-]{1,32}$`, existing dependencies, acyclic graph, known worker roles and allowed toolsets, scopes inside the folder root without `..` or deny-listed paths and write scopes inside `scope.read` (except a literal new file) and with a literal prefix matching `[scope] write_max` (a plan-time pre-check by literal prefix; at submit every changed path must match `write_max`), no overlapping write scopes between subtasks that may run in parallel, `max_subtasks`, exactly one sink subtask.
