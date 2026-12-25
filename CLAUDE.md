@@ -186,3 +186,10 @@ Steps 1 to 7 were written down on 2026-12-25 from the git history and working no
 - *Done:* `docs/patterns/TemplateMethod.md` with two diagrams; all five class diagrams, `design.md`, ADR-0003, 0004, 0007, 0010 and 0013, the threat model, the plan and the README changed where the code differs from the plan; installation and start described in the README.
 - *Check:* a script compared the test names in the documents with the code. Two tests named in the threat model did not exist. Writing them showed that rule 4 was broken in three places: the errors of a refused plan, the names of flagged files and the scope patterns reached a prompt without `UntrustedContent`. Fixed, four tests added. `bandit` found two points (one fixed: the HTTP client had no time limit; one accepted: `/tmp` inside the container). `pip-audit` and `gitleaks` found nothing.
 - *Result:* 448 offline tests green. Not checked: runs with a real model, the CI on GitHub, an independent review of the code.
+
+**16. First CI run on GitHub (2026-12-25)**
+- *Input:* the team allowed the commit and the push of steps 11 to 15 (`2922e51`).
+- *Check:* the jobs `test`, `sast`, `deps`, `secrets` and `image` were green. In `sandbox` 24 of 26 tests passed, two failed with a refused connection to the package proxy.
+- *Found:* an error in the code. The core did not wait until the proxy listened, so on a fast computer the first request of a container came too early. The slow local Docker had hidden it.
+- *Done:* the core waits for the line `ready` of the proxy. Two offline tests added; the first version of one of them also passed on the old code, so it was corrected until it failed there.
+- *Result:* 450 offline tests green, three proxy tests green on local Docker. The CI has not run with the fix yet.

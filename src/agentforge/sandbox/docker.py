@@ -239,10 +239,35 @@ class DockerSandbox(Sandbox):
                     *("create", "--pull", "never", "--name", name),
                     *(*self._labels, *LOCKED, *PROXY_LIMITS, PROXY_IMAGE, *self._allow),
                 )
-                await self._docker("start", name)
+                await self._start_proxy(name)
                 self._proxy = name
 
             return self._proxy
+
+    async def _start_proxy(self, name: str) -> None:
+        """Returns when the proxy listens; a container that asks earlier would be refused."""
+        process = await asyncio.create_subprocess_exec(
+            *("docker", "start", "--attach", name),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        assert process.stdout is not None
+
+        try:
+            async with asyncio.timeout(COMMAND_SECONDS):
+                line = await process.stdout.readline()
+        except TimeoutError as error:
+            raise SandboxError("the package proxy did not start") from error
+        finally:
+            # Ends only the command line client, the container goes on.
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+
+            await process.wait()
+
+        if line.strip() != b"ready":
+            raise SandboxError("the package proxy did not start")
 
     async def _remove_leftovers(self) -> None:
         """Containers and networks of runs whose process is gone."""
