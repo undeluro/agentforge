@@ -20,6 +20,7 @@
    - 2.3 [Orchestration, Mediator and Core Commands](#23-orchestration-mediator-and-core-commands)
    - 2.4 [Security Model](#24-security-model)
    - 2.5 [Agent Containers and Result Passing](#25-agent-containers-and-result-passing)
+   - 2.6 [Design Patterns in Detail](#26-design-patterns-in-detail)
 3. [Design Decisions](#3-design-decisions)
 4. [Security](#4-security)
 5. [Change Readiness](#5-change-readiness)
@@ -75,7 +76,7 @@ The run flow shows one run from task to result as numbered steps across four lan
 
 ## 2.1 Run, Blackboard and Subtask State
 
-The core class diagram models shared run state and the subtask lifecycle. A **Run** (project folder, task, budget) owns one **Blackboard** («Blackboard»), which holds the **SubtaskEntry** records and the **Artifact**s produced by agents — change sets, documents or data (**ArtifactKind**); artifact content is always `UntrustedContent`. A SubtaskEntry carries what the plan said about it (role, toolsets, `depends_on`, scope, expected output, acceptance criteria) and, once finished, its `Result`; `is_ready()` is true when every dependency is `DONE`; `add_fix()` adds a plan amendment. Every change is published to the **EventBus** («Subject»), which notifies registered **Observer**s — the **Orchestrator** (one **EventType** at a time, `step()` after each: `IN_REVIEW` → reviews, `DONE` → accept + next round, `REJECTED` → rework, `BLOCKED` → amendment, `AMENDMENT_READY` / `AMENDMENT_FAILED`, a failed container → retry or escalation, `HUMAN_DECISION`, `RUN_STOP`), **TuiView**, **TranscriptRecorder** and **BudgetGuard** — so that nothing polls (Observer pattern). Each SubtaskEntry delegates its transitions to its current **SubtaskState** (State pattern): the abstract state raises `IllegalTransition` by default, and each of the nine concrete states overrides only the moves that are legal from it (`Blocked` goes back to `Pending` when a fix subtask is added, or to `Escalated`); `Escalated` keeps an **EscalationReason** and its `decide()` accepts only the human decisions allowed for that reason. **RunStatus** carries the run-level outcome, including `UNTRUSTED`.
+The core class diagram models shared run state and the subtask lifecycle. A **Run** (project folder, task, budget) owns one **Blackboard** («Blackboard»), which holds the **SubtaskEntry** records and the **Artifact**s produced by agents — change sets, documents or data (**ArtifactKind**); artifact content is always `UntrustedContent`. A SubtaskEntry carries what the plan said about it (role, toolsets, `depends_on`, scope, expected output, acceptance criteria) and, once finished, its `Result`; `is_ready()` is true when every dependency is `DONE`; `add_fix()` adds a plan amendment. Every change is published to the **EventBus** («Subject»), which notifies registered **Observer**s — the **Orchestrator** (one **EventType** at a time, `step()` after each: `IN_REVIEW` → reviews, `DONE` → accept + next round, `REJECTED` → rework, `BLOCKED` → amendment, `AMENDMENT_READY` / `AMENDMENT_FAILED`, a failed container → retry or escalation, `HUMAN_DECISION`, `RUN_STOP`), **TuiView**, **TranscriptRecorder** and **BudgetGuard** — so that nothing polls (Observer pattern). An error in a `critical` observer stops the run; an error in the TUI is only logged. Each SubtaskEntry delegates its transitions to its current **SubtaskState** (State pattern): the abstract state raises `IllegalTransition` by default, and each of the nine concrete states overrides only the moves that are legal from it (`Blocked` goes back to `Pending` when a fix subtask is added, or to `Escalated`); `Escalated` keeps an **EscalationReason** and its `decide()` accepts only the human decisions allowed for that reason. **RunStatus** carries the run-level outcome, including `UNTRUSTED`.
 
 ![Class Diagram — Run, Blackboard and Subtask State](docs/class_diagrams/ClassDiagram_CoreState.png)
 
@@ -120,6 +121,18 @@ This diagram answers two questions: how agents run in their own containers, and 
 ![Class Diagram — Agent Containers and Result Passing](docs/class_diagrams/ClassDiagram_ProcessesResults.png)
 
 **Source file:** `docs/class_diagrams/ClassDiagram_ProcessesResults.drawio` (draw.io)
+
+---
+
+## 2.6 Design Patterns in Detail
+
+The diagrams above are split by subsystem, so one picture shows several patterns. Three patterns are also described on their own, each with a class diagram that names the roles, a sequence diagram and the reason why the project needs it.
+
+| Pattern | What it does here | Document | Classes | Sequence |
+|---|---|---|---|---|
+| **Command** | Every model call and core tool passes the same checks before it runs | [Command.md](docs/patterns/Command.md) | [PNG](docs/patterns/Command_Class.png) | [PNG](docs/patterns/Command_Sequence.png) |
+| **State** | A subtask allows only the legal moves of its current state; no result without a review | [State.md](docs/patterns/State.md) | [PNG](docs/patterns/State_Class.png) | [PNG](docs/patterns/State_Sequence.png) |
+| **Observer** | A change on the board reaches the transcript, the budget, the orchestrator and the screen without polling | [Observer.md](docs/patterns/Observer.md) | [PNG](docs/patterns/Observer_Class.png) | [PNG](docs/patterns/Observer_Sequence.png) |
 
 ---
 

@@ -1,6 +1,6 @@
 # ADR-0006: State pattern for the subtask lifecycle
 
-**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-06 (state `BLOCKED`) · **Pattern:** State · **Related:** [Class diagram 2.1](../class_diagrams/ClassDiagram_CoreState.png)
+**Status:** Proposed · **Date:** 2026-11-26, revised 2026-12-06 (state `BLOCKED`) · **Pattern:** State · **Related:** [Class diagram 2.1](../class_diagrams/ClassDiagram_CoreState.png), [pattern document](../patterns/State.md)
 
 ## Context / Problem
 
@@ -14,7 +14,7 @@ A subtask moves through `PENDING, IN_PROGRESS, IN_REVIEW, BLOCKED, RETRY, ESCALA
 - An agent container that crashes, times out, sends an invalid message, uses up a per-attempt limit (calls, tokens, time) or gets `model_denied` for a provider error counts as a worker failure (`fail`). `BUDGET_EXCEEDED` is reached only through a run-level limit (`RUN_STOP` `budget`). A reviewer container that fails is started again once; a second failure escalates the subtask (`InReview.fail`, `review_failed`).
 - `BLOCKED` is entered when a worker reports a defect in an accepted dependency; `amend` moves it back to `PENDING` with the fix subtask as a new dependency, or to `ESCALATED` (`blocked`) when no amendment is possible (ADR-0012).
 - `ESCALATED` stores its reason; `Escalated.decide` accepts only the decisions allowed for it: `worker_failed` → `RETRY` (`IN_PROGRESS`); `blocked` → `AMEND` (`BLOCKED`); `review_failed` → `RETRY` (`IN_REVIEW`, same candidate, every role of the round); `review_limit` → one more round (`IN_PROGRESS`); every reason → `ABORT` (`CANCELLED`).
-- A run stop (`RUN_STOP`) moves every non-terminal subtask, in any state, to `CANCELLED` (user) or `BUDGET_EXCEEDED` (budget).
+- A run stop (`RUN_STOP`) moves every non-terminal subtask, in any state, to `CANCELLED` (user, failed critical observer) or `BUDGET_EXCEEDED` (budget).
 
 ## Rejected alternatives
 
