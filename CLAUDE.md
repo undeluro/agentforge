@@ -13,6 +13,7 @@ A small multi-agent task framework: a plain-code orchestrator splits a task into
 | `docs/security/threat-model.md` | STRIDE analysis, trust boundaries, threats and their tests |
 | `docs/architecture/`, `docs/class_diagrams/` | draw.io sources with exported PNGs |
 | `docs/patterns/` | Command, State and Observer: roles, reasons, class and sequence diagrams |
+| `docs/plan/implementation.md` | Implementation plan: calendar, 19 phases with files, tests and checks, traceability |
 | `docs/pi-architecture.md` | Notes on the pi coding agent, used for comparison |
 | `README.md` | Overview of the whole document package |
 
@@ -84,10 +85,10 @@ A record of how the project is built, step by step. ADRs explain why a decision 
 |---|---|
 | 1. Requirements and design | Done, revised after a consultation and two audits |
 | 2. Pattern documents (Command, State, Observer) | Done |
-| 3. Implementation plan: milestones, owners, CI | Not started |
+| 3. Implementation plan: milestones, owners, CI | Done |
 | 4. Code and tests | Not started |
 
-**Next:** the implementation plan (stage 3).
+**Next:** phase 1 of the plan (skeleton and CI). Delivery: 2027-01-21.
 
 ### Steps
 
@@ -145,3 +146,10 @@ Steps 1 to 7 were written down on 2026-12-25 from the git history and working no
 - *Decisions of the team:* an unhandled error in the orchestrator loop ends the run as `CANCELLED`; every state change now has an event; `BudgetGuard` listens to count review rounds and to pause the run timer; `undo()` is removed from `Command`, because nothing used it.
 - *Second check:* the earlier points were closed, but the fixes brought up 6 more, e.g. a used-up budget would have counted as a failed observer, and it was unclear who calls `approve()` and `reject()` (now the `Mediator` everywhere). Fixed; these last fixes were checked only by Claude.
 - *Result:* all points fixed in the pattern documents, ADR-0003 to 0005, `design.md`, the threat model and class diagrams 2.1, 2.3 and 2.4.
+
+**10. Implementation plan (2026-12-25)**
+- *Input:* the team asked for the plan; the delivery is on 2027-01-21, earlier than the 16 February noted before.
+- *Done:* `docs/plan/implementation.md` with a calendar, 19 phases (files, steps, tests, checks), traceability and risks.
+- *Decisions of the team:* the whole design is built; the code is written mainly by one member with Claude; a stored run can only be opened and checked, not continued; model prices are written in the role files; two commands, `run` and `build-image`; Template Method is the fourth pattern for the defence.
+- *Check:* a script compared the plan with the design: all 60 named tests and all 13 scenarios have a phase, class names match the diagrams. Two errors found while reading it again were fixed (a module with the name of a folder; input models placed outside the container's code). No separate review of the plan.
+- *Result:* accepted by the team. The decisions are not yet in the design documents; that is the first step of phase 1.

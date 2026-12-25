@@ -377,6 +377,5 @@ Client/server split, container engines that are not Docker-compatible (a `Podman
 
 ## Still to decide
 
-- Milestones with dates (weeks 2/4/6/8, deadline 16 Feb).
 - Who owns which part (suggested split: orchestrator + mediator + state + context builder / agents + strategy + providers / command + supervisor + channel + sandbox / security + blackboard + transcript + TUI).
 - CI workflow implementing the checks from the [threat model](security/threat-model.md) (ADRs are in [`adr/`](adr/)).
