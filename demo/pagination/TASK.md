@@ -1,0 +1,1 @@
+Add pagination to `GET /notes`: the query parameters `page` (from 1, default 1) and `size` (1 to 100, default 20). The answer also contains `total`, `page` and `size`. Invalid values give status 400 with an error message. Add tests for the new behaviour; all tests must pass.

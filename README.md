@@ -25,6 +25,7 @@
 4. [Security](#4-security)
 5. [Change Readiness](#5-change-readiness)
 6. [How to Open Source Files](#6-how-to-open-source-files)
+7. [Install and Run](#7-install-and-run)
 
 ---
 
@@ -126,13 +127,14 @@ This diagram answers two questions: how agents run in their own containers, and 
 
 ## 2.6 Design Patterns in Detail
 
-The diagrams above are split by subsystem, so one picture shows several patterns. Three patterns are also described on their own, each with a class diagram that names the roles, a sequence diagram and the reason why the project needs it.
+The diagrams above are split by subsystem, so one picture shows several patterns. Four patterns are also described on their own, each with a class diagram that names the roles, a sequence diagram and the reason why the project needs it.
 
 | Pattern | What it does here | Document | Classes | Sequence |
 |---|---|---|---|---|
 | **Command** | Every model call and core tool passes the same checks before it runs | [Command.md](docs/patterns/Command.md) | [PNG](docs/patterns/Command_Class.png) | [PNG](docs/patterns/Command_Sequence.png) |
 | **State** | A subtask allows only the legal moves of its current state; no result without a review | [State.md](docs/patterns/State.md) | [PNG](docs/patterns/State_Class.png) | [PNG](docs/patterns/State_Sequence.png) |
 | **Observer** | A change on the board reaches the transcript, the budget, the orchestrator and the screen without polling | [Observer.md](docs/patterns/Observer.md) | [PNG](docs/patterns/Observer_Class.png) | [PNG](docs/patterns/Observer_Sequence.png) |
+| **Template Method** | Every role runs the same loop and only says what to ask and how to read the answer | [TemplateMethod.md](docs/patterns/TemplateMethod.md) | [PNG](docs/patterns/TemplateMethod_Class.png) | [PNG](docs/patterns/TemplateMethod_Sequence.png) |
 
 ---
 
@@ -164,7 +166,7 @@ The full STRIDE analysis — assets, trust boundaries, threats with mitigations 
 
 | Required property | Mechanism | Proof |
 |---|---|---|
-| Trust boundaries between agents | Own Docker container per agent; channel bound to one agent; mediator wraps peer output as `UntrustedContent`; reviewers run the candidate's code only in separate check containers | Scenario 4, channel tests, `test_reviewer_has_no_shell` |
+| Trust boundaries between agents | Own Docker container per agent; channel bound to one agent; `ContextBuilder` wraps peer output as `UntrustedContent`; reviewers run the candidate's code only in separate check containers | Scenario 4, channel tests, `test_reviewer_has_no_shell` |
 | Capability propagation | Capabilities = role policy ∩ subtask scope (+ dependencies' artifacts), minted only by the orchestrator; they decide the view copied in, the core tools and the accepted changes | Scenarios 2, 4 and 8, inheritance test |
 | Infinite-loop and cost protection | Every model call made by the core after a `BudgetGuard` check (per attempt and per run); container limits; review-round and per-attempt limits → `RETRY` / `ESCALATED`; run-level limit → `BUDGET_EXCEEDED` | Scenarios 5 and 12 |
 | Transcript integrity | SHA-256 hash chain + HMAC, `verify_chain()` → `UNTRUSTED` | Scenario 6 |
@@ -204,4 +206,46 @@ The week-6 hidden change request should be absorbed by adding a class or a confi
 
 ```bash
 drawio -x -f png -s 1.2 -b 20 -o docs/architecture/Architecture_Logical.png docs/architecture/Architecture_Logical.drawio
+```
+
+---
+
+# 7. Install and Run
+
+**You need:** Python 3.12, [uv](https://docs.astral.sh/uv/), Docker Engine 26 or newer (on Linux best in rootless mode, on Windows and macOS Docker Desktop) and a key of a model provider.
+
+```bash
+uv sync                          # installs AgentForge into .venv
+uv run agentforge build-image    # builds the images agentforge-agent and agentforge-proxy
+```
+
+**Configuration** comes only from environment variables. [`.env.example`](.env.example) lists them; the program does not read an `.env` file itself.
+
+```bash
+export AGENTFORGE_OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+export AGENTFORGE_KEY_PLANNER=...
+export AGENTFORGE_KEY_WORKER=...
+export AGENTFORGE_KEY_REVIEWER=...
+```
+
+Every role has its own key, so each one can get its own spending limit at the provider; the same key three times works too. The model of a role and its price stand in `src/agentforge/agents/roles/<role>.md`. The price is needed for the budget in USD: change it together with the model.
+
+**Start:**
+
+```bash
+uv run agentforge run path/to/folder
+```
+
+The program asks for the task and the budget. It never writes into the folder: the result is stored in the user data directory, and the last screen shows the files and the `git apply` command. Keys: `c` cancels the run, `F2` on the start form shows old runs, `Ctrl+Q` quits.
+
+**Two demo tasks:** [`demo/pagination`](demo/pagination) (code) and [`demo/meetings`](demo/meetings) (documents). Copy the folder, then paste the text of its `TASK.md` as the task.
+
+**Settings of a project** (`agentforge.toml`) are described in [design.md](docs/design.md#run-configuration). Settings that differ from the safe defaults have to be confirmed before the run starts.
+
+**Tests:**
+
+```bash
+uv run pytest                    # offline, without Docker and without keys
+uv run pytest -m sandbox         # needs Docker
+uv run pytest -m live            # needs Docker and your own key, costs at most USD 0.50
 ```

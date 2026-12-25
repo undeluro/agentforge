@@ -2,7 +2,7 @@
 
 A small multi-agent task framework: a plain-code orchestrator splits a task into subtasks, runs every agent (planner, workers, reviewers) in its own throw-away Docker container, has each result reviewed and exports a patch and/or documents. University group project; graded on design patterns, ADRs and understanding of the code.
 
-**Status:** design phase. The repository holds documentation only, no code yet.
+**Status:** the framework is written and tested offline and in Docker. It has not yet run with a real model.
 
 ## Where things are
 
@@ -12,10 +12,13 @@ A small multi-agent task framework: a plain-code orchestrator splits a task into
 | `docs/adr/` | One decision per file: problem, decision, rejected alternatives, trade-offs, verification |
 | `docs/security/threat-model.md` | STRIDE analysis, trust boundaries, threats and their tests |
 | `docs/architecture/`, `docs/class_diagrams/` | draw.io sources with exported PNGs |
-| `docs/patterns/` | Command, State and Observer: roles, reasons, class and sequence diagrams |
+| `docs/patterns/` | Command, State, Observer and Template Method: roles, reasons, class and sequence diagrams |
 | `docs/plan/implementation.md` | Implementation plan: calendar, 19 phases with files, tests and checks, traceability |
 | `docs/pi-architecture.md` | Notes on the pi coding agent, used for comparison |
-| `README.md` | Overview of the whole document package |
+| `src/agentforge/` | The code; packages as in section "Modules" of `docs/design.md` |
+| `tests/` | `unit`, `process`, `security`, `scenarios`, `tui` (offline), `sandbox` (Docker), `live` (own key) |
+| `demo/` | Two demo tasks: `pagination` (code), `meetings` (documents) |
+| `README.md` | Overview of the document package, installation and start |
 
 Read the relevant part of `design.md` and the related ADR before proposing a change.
 
@@ -36,7 +39,7 @@ Mediator (ADR-0003), Blackboard + Observer (0004), Command (0005), State (0006),
 
 Keep them visible in our own code: do not replace one with a library or a shortcut. Extend by adding a class (provider, role, command, strategy, observer), not by editing the orchestrator.
 
-## Planned stack
+## Stack
 
 Python 3.12, asyncio, Pydantic v2, httpx, Textual, SQLite, Docker (CLI), pytest + hypothesis. Package layout: section "Modules" in `docs/design.md`.
 
@@ -86,9 +89,11 @@ A record of how the project is built, step by step. ADRs explain why a decision 
 | 1. Requirements and design | Done, revised after a consultation and two audits |
 | 2. Pattern documents (Command, State, Observer) | Done |
 | 3. Implementation plan: milestones, owners, CI | Done |
-| 4. Code and tests | Not started |
+| 4. Code and tests (phases 1 to 15 of the plan) | Done, not reviewed by the team yet |
+| 5. Runs with real models and demo tasks (phase 16) | Tests written, not run: needs a key |
+| 6. Documents match the code (phase 17) | Done, not reviewed by the team yet |
 
-**Next:** phase 1 of the plan (skeleton and CI). Delivery: 2027-01-21.
+**Next:** review by the team, first runs with a real model, the instructor's change request (phase 18), the defence (phase 19). Delivery: 2027-01-21.
 
 ### Steps
 
@@ -153,3 +158,31 @@ Steps 1 to 7 were written down on 2026-12-25 from the git history and working no
 - *Decisions of the team:* the whole design is built; the code is written mainly by one member with Claude; a stored run can only be opened and checked, not continued; model prices are written in the role files; two commands, `run` and `build-image`; Template Method is the fourth pattern for the defence.
 - *Check:* a script compared the plan with the design: all 60 named tests and all 13 scenarios have a phase, class names match the diagrams. Two errors found while reading it again were fixed (a module with the name of a folder; input models placed outside the container's code). No separate review of the plan.
 - *Result:* accepted by the team. The decisions are not yet in the design documents; that is the first step of phase 1.
+
+**11. Core, security services, workspace, commands, agents (phases 1 to 6, 2026-12-25)**
+- *Input:* the team asked to build all phases one after another, without stopping for acceptance after each.
+- *Done:* project skeleton and CI file, subtask states, blackboard, event bus, budget, capabilities, transcript, storage, snapshot and change sets, `CommandInvoker`, the HTTP adapter, protocol, channel, `AgentSupervisor`, the three agents, registry, `FakeProvider` and `FakeSandbox`.
+- *Check:* unit, process and security tests offline, `ruff`, `mypy --strict`. The CI file has never run on GitHub, because nothing was pushed.
+- *Result:* tests green.
+
+**12. Planning, orchestrator, failures, amendments, security scenarios (phases 7, 8, 11 to 13, 2026-12-25)**
+- *Done:* the plan rules, `LLMPlannerStrategy`, `ContextBuilder`, `Mediator`, `Orchestrator`, export with `report.json`, retry, escalation, human decisions, run stop, fix subtasks, `SecurityReviewerAgent`, loading of a stored run.
+- *Found on the way:* containers could outlive a cancelled run; now the supervisor waits for their removal. A new event `RUN_STATUS` was needed, so that the transcript and the TUI see a change of the run status.
+- *Check:* scenarios 1 to 7 and 9 to 13 run offline with scripted answers.
+- *Result:* tests green.
+
+**13. Terminal interface (phases 10 and 15, 2026-12-25)**
+- *Done:* start form, board, dialogs for decisions and approvals, final report, a screen for old runs (`F2`), the commands `run` and `build-image`.
+- *Found on the way:* a dialog could open again for a question that was already answered; fixed. The screen for old runs was missing at first and was added after a comparison with the plan.
+- *Check:* automated tests with a simulated terminal. No person has used the interface yet.
+- *Result:* tests green. No role may use the dangerous example command `deploy`, so the approval dialog is only reached in tests.
+
+**14. Docker sandbox and network (phases 9 and 14, 2026-12-25)**
+- *Done:* `DockerSandbox`, both images, the package proxy, one internal network per container, removal of leftovers of a crashed run.
+- *Check:* the container tests ran on a computer that was busy with other work, so many of the first runs failed by timeout. Run one at a time, they showed two errors in the code: two removals of the same container at once, and a time limit that was reported as a Docker error when the container had just ended. Both are fixed. Three tests were wrong themselves and now check facts: a public `GPG_KEY` of the base image was taken for a secret, unused tunnel devices were taken for a network, and a limit of 2 s was shorter than the start of a container.
+- *Result:* all 26 container tests passed, each after its last change, but not in one single run. Among them are two whole runs on Docker with scripted answers (scenario 2 and a code task).
+
+**15. Documents and code compared (phase 17, 2026-12-25)**
+- *Done:* `docs/patterns/TemplateMethod.md` with two diagrams; all five class diagrams, `design.md`, ADR-0003, 0004, 0007, 0010 and 0013, the threat model, the plan and the README changed where the code differs from the plan; installation and start described in the README.
+- *Check:* a script compared the test names in the documents with the code. Two tests named in the threat model did not exist. Writing them showed that rule 4 was broken in three places: the errors of a refused plan, the names of flagged files and the scope patterns reached a prompt without `UntrustedContent`. Fixed, four tests added. `bandit` found two points (one fixed: the HTTP client had no time limit; one accepted: `/tmp` inside the container). `pip-audit` and `gitleaks` found nothing.
+- *Result:* 448 offline tests green. Not checked: runs with a real model, the CI on GitHub, an independent review of the code.

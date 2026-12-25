@@ -1,6 +1,6 @@
 # Command
 
-**Decision record:** [ADR-0005](../adr/0005-command.md) · **Code (planned):** `tools/`
+**Decision record:** [ADR-0005](../adr/0005-command.md) · **Code:** `tools/`
 
 ## Idea
 

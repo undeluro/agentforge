@@ -8,7 +8,7 @@ All roles do the same steps: prepare scoped context, build a prompt, call the mo
 
 ## Decision
 
-- `BaseAgent.run()` is the fixed template (not overridden) and runs inside the agent container: `prepare_context → build_prompt → call_model → handle_tool_calls → parse_result → on_finish`.
+- `BaseAgent.run()` is the fixed template (not overridden) and runs inside the agent container: `prepare_context → build_prompt → call_model → handle_tool_calls → parse_result → on_finish`. An answer that cannot be parsed goes back to the model with the reason.
 - The fixed steps talk to the core through the `AgentChannel`:
   - `call_model` sends `model_request` and waits for `model_response` (or `model_denied`); the container has no key and no route to a model, so there is no other way to call one;
   - `handle_tool_calls` runs local tools (files, shell) in the container and forwards core tools as `tool_call`, waiting for `tool_result`;
@@ -29,4 +29,4 @@ All roles do the same steps: prepare scoped context, build a prompt, call the mo
 
 ## Verification
 
-Unit test: hooks are called in order; a model call over budget ends the loop with `model_denied`; `submit_rejected` leads to another turn. Scenario 7: `SecurityReviewerAgent` overrides only two methods.
+Unit test: hooks are called in order; a model call over budget ends the loop with `model_denied`; `submit_rejected` leads to another turn. Scenario 7: `SecurityReviewerAgent` inherits from `ReviewerAgent` and changes only the question. Details: [Template Method](../patterns/TemplateMethod.md).

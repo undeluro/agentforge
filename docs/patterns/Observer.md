@@ -1,6 +1,6 @@
 # Observer
 
-**Decision record:** [ADR-0004](../adr/0004-blackboard-observer.md) · **Code (planned):** `core/events.py`
+**Decision record:** [ADR-0004](../adr/0004-blackboard-observer.md) · **Code:** `core/events.py`
 
 ## Idea
 
@@ -11,7 +11,7 @@ One object announces that something has changed, and all interested objects are 
 | Role in the pattern | In AgentForge |
 |---|---|
 | Subject | `EventBus`: `subscribe(o)` and `publish(e)` |
-| Main source of events | `Blackboard`: publishes an `Event` for every state change of a subtask. Human decisions, run stops and agent progress come from other parts of the core |
+| Main source of events | `Blackboard`: publishes an `Event` for every state change of a subtask. Human decisions, changes of the run status, run stops and agent progress come from other parts of the core |
 | Observer | `Observer`: `on_event(e)` and the flag `critical` |
 | ConcreteObserver | `TranscriptRecorder`, `BudgetGuard`, `Orchestrator`, `TuiView` |
 

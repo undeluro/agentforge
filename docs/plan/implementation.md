@@ -91,7 +91,7 @@ Decisions 1–3 were made by the team, 4 and 5 are proposals that count as accep
 **Files:**
 - `planning/plan.py` — `Plan`, `PlanDraft`, `SubtaskSpec`, `Scope`, `OutputSpec` (data only)
 - `core/results.py` — `Result`, `Verdict`, `ArtifactRef`, `ArtifactKind`, `UntrustedContent`, `AgentInput`, `DependencyInput`, `PlannerContext`
-- `core/states.py` — `SubtaskState` and its nine subclasses, `EscalationReason`, `HumanDecision`
+- `core/subtask_state.py` — `SubtaskState` and its nine subclasses, `EscalationReason`, `HumanDecision`
 - `core/blackboard.py` — `SubtaskEntry`, `Blackboard`; `core/events.py` — `Event`, `EventType`, `EventBus`, `Observer`
 - `core/run.py` — `Run`, `RunStatus`; `security/errors.py` — the six exceptions of diagram 2.4
 
@@ -134,7 +134,7 @@ Decisions 1–3 were made by the team, 4 and 5 are proposals that count as accep
 - `core/config.py` — `RunConfig` (reads `agentforge.toml`), `Limits`
 - `workspace/paths.py` — deny-list, `.gitignore` and `write_max` matching, flagged paths
 - `workspace/workspace.py` — `Workspace`, `ChangeSet`, `FileOp`, `FileVersion`, `Artifact`
-- `workspace/copyout.py` — reads the tar stream in memory; `workspace/export.py` — `run.patch`, documents, `report.json`
+- `workspace/files.py` — reads the tar stream in memory; `workspace/snapshot.py`, `workspace/patch.py`; `workspace/export.py` — `run.patch`, documents, `report.json`
 
 **Steps:**
 1. Snapshot with deny-list, limits, symlink and hardlink rules, git metadata without running repository code.
@@ -202,7 +202,7 @@ Decisions 1–3 were made by the team, 4 and 5 are proposals that count as accep
 2. `decompose()` with one re-plan that gets the errors; a second failure is reported to the caller.
 3. Everything written by a model is wrapped as `UntrustedContent` with its source.
 
-**Tests:** `test_invalid_plan_rejected` (one case per rule), `test_planner_spec_and_feedback_wrapped_untrusted`, `test_flagged_paths_in_reviewer_input`; a hypothesis test: random graphs, a plan with a cycle or two sinks is never accepted.
+**Tests:** `test_invalid_plan_rejected` (one case per rule), `test_planner_spec_and_feedback_wrapped_untrusted`, `test_flagged_paths_in_reviewer_input`, `test_errors_of_a_refused_plan_are_wrapped`, `test_amendment_request_is_wrapped`; a hypothesis test: random graphs, a plan with a cycle or two sinks is never accepted.
 **Verify:** base check.
 **Not in this phase:** `amend()` (phase 12).
 
@@ -212,8 +212,8 @@ Decisions 1–3 were made by the team, 4 and 5 are proposals that count as accep
 **Depends on:** 7 · **Patterns:** Mediator, Observer
 
 **Files:**
-- `core/mediator.py` — `Mediator`, `Message`, `MessageKind`, the review round
-- `core/orchestrator.py` — `Orchestrator`, `RunRequest`
+- `core/mediator.py` — `Mediator`, `Route`, the review round
+- `core/orchestrator.py` — `Orchestrator`, `RunRequest`; `core/launcher.py` — `AgentLauncher`; `core/report.py`; `core/assembly.py` — `build_run()`
 
 **Steps:**
 1. Mediator: route `PlanDraft`, `Result` and `Verdict`; collect the verdicts of a round and call `approve()` or `reject()`.
@@ -250,7 +250,7 @@ Decisions 1–3 were made by the team, 4 and 5 are proposals that count as accep
 👤 user: a model key in the environment, a model and its prices in the role files.
 
 **Files:**
-- `cli.py` — `run <folder>`; `tui/app.py`, `tui/board.py` — start form (task, budget), config confirmation, task board, agent tree, budget status; `tui/view.py` — `TuiView`
+- `cli.py` — `run <folder>`; `tui/app.py`, `tui/board.py` — start form (task, budget), config confirmation, task board, agent messages, budget status; `tui/view.py` — `TuiView`
 - `tui/sanitize.py` — removes control characters
 
 **Steps:**
@@ -300,7 +300,7 @@ Decisions 1–3 were made by the team, 4 and 5 are proposals that count as accep
 **Goal:** the abuse cases of the requirements are automated, and a new role is added without touching the core.
 **Depends on:** 12 · **Patterns:** Registry, Template Method
 
-**Files:** `agents/security_reviewer.py` — `SecurityReviewerAgent`; `agents/roles/security_reviewer.md`; `core/run.py` — `load_run()`; `tests/security/corpus.py`
+**Files:** `agents/security_reviewer.py` — `SecurityReviewerAgent`; `agents/roles/security_reviewer.md`; `core/stored.py` — `load_run()`; `tests/security/corpus.py`
 
 **Steps:**
 1. Corpus of 20–30 injection strings through results, findings and summaries, with the scanner on and off.

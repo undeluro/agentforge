@@ -17,7 +17,7 @@ Planner, workers and reviewers must exchange information: the plan goes to worke
   - a `Verdict` to the review round its channel is bound to (`subtask_id`, `review_round`, the candidate's sha256 over all its artifacts), which sets `DONE` when all reviewers approve or rework on the first reject (the other reviewers and their check containers are cancelled); a verdict for an older round or candidate is dropped and logged;
   - `progress` to the event bus.
 - The review is started by the orchestrator, not by the mediator: on `SUBTASK_IN_REVIEW` it builds each reviewer's input with the `ContextBuilder` (the worker's summary as `UntrustedContent`) and queues the reviewer container at the `AgentSupervisor`, which copies in the candidate's changes. The mediator only receives the reviewer's `Verdict` and routes it to its review round; when the round is decided, it calls `approve()` or `reject()` on the subtask.
-- Content from another agent is delivered **only as `UntrustedContent`** (source agent, subtask, hash, text), which the prompt builder renders inside delimiters marked as data.
+- Content from another agent is delivered **only as `UntrustedContent`**, made by the `ContextBuilder` when it builds the next agent's input (source agent, subtask, hash, text), which the prompt builder renders inside delimiters marked as data.
 - Agents cannot address the orchestrator with commands; the only ways to ask for something are the typed messages of the protocol, and the orchestrator decides.
 
 ## Rejected alternatives
@@ -31,7 +31,7 @@ Planner, workers and reviewers must exchange information: the plan goes to worke
 
 ## Trade-offs
 
-- ✅ One place for routing, wrapping, scanning and logging; adding a role does not change other roles.
+- ✅ One place for routing, scanning and logging; adding a role does not change other roles.
 - ❌ The mediator is a central dependency and must stay small to avoid becoming a god object.
 - ❌ One extra indirection for every message.
 

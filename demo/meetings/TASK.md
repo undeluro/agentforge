@@ -1,0 +1,1 @@
+Summarise the two meetings in `notes/` in one document `summary.md`: the decisions that are valid now (with the ones they replaced), the open questions, and who does what next. Do not add anything that is not in the notes.

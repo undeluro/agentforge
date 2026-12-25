@@ -1,6 +1,6 @@
 # State
 
-**Decision record:** [ADR-0006](../adr/0006-state.md) · **Code (planned):** `core/subtask_state.py`
+**Decision record:** [ADR-0006](../adr/0006-state.md) · **Code:** `core/subtask_state.py`
 
 ## Idea
 
